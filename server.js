@@ -7,6 +7,16 @@ import dotenv from 'dotenv'
 
 dotenv.config()
 
+// Required environment variables
+const requiredEnv = ['MONGO_URI', 'JWT_SECRET']
+const missing = requiredEnv.filter((key) => !process.env[key])
+if (missing.length > 0) {
+  throw new Error(
+    `Missing required environment variables: ${missing.join(', ')}. ` +
+      'Check your .env file (local) or hosting provider env vars (production).'
+  )
+}
+
 const app = express()
 const PORT = process.env.PORT || 3000
 
