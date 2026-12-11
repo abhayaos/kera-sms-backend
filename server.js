@@ -13,7 +13,7 @@ const missing = requiredEnv.filter((key) => !process.env[key])
 if (missing.length > 0) {
   throw new Error(
     `Missing required environment variables: ${missing.join(', ')}. ` +
-      'Set them in your .env file (local) or hosting provider dashboard (production).'
+      'Set them in your hosting provider dashboard (e.g. Render Environment Variables).'
   )
 }
 
@@ -38,13 +38,17 @@ app.use((req, res, next) => {
   next()
 })
 
-// MongoDB connection
+// MongoDB connection (non-fatal if it fails - routes will return clear errors)
+let dbConnected = false
 mongoose
   .connect(process.env.MONGO_URI)
-  .then(() => console.log('MongoDB connected'))
+  .then(() => {
+    dbConnected = true
+    console.log('MongoDB connected')
+  })
   .catch((err) => {
+    dbConnected = false
     console.error('MongoDB connection error:', err.message)
-    process.exit(1)
   })
 
 // User schema & model
@@ -82,12 +86,19 @@ const authenticate = (req, res, next) => {
 
 // Health
 app.get('/health', (req, res) => {
-  res.status(200).json({ success: true, status: 'Server is running' })
+  res.status(200).json({ success: true, status: 'Server is running', db: dbConnected })
 })
 
 // Register
 app.post('/api/auth/register', async (req, res) => {
   try {
+    if (!dbConnected) {
+      return res.status(503).json({
+        success: false,
+        message: 'Database not available. Please contact support.',
+      })
+    }
+
     const { fullName, email, password } = req.body
 
     if (!fullName || !email || !password) {
@@ -130,7 +141,8 @@ app.post('/api/auth/register', async (req, res) => {
         email: user.email,
       },
     })
-  } catch {
+  } catch (err) {
+    console.error('Register error:', err)
     res.status(500).json({ success: false, message: 'Server error' })
   }
 })
@@ -138,6 +150,13 @@ app.post('/api/auth/register', async (req, res) => {
 // Login
 app.post('/api/auth/login', async (req, res) => {
   try {
+    if (!dbConnected) {
+      return res.status(503).json({
+        success: false,
+        message: 'Database not available. Please contact support.',
+      })
+    }
+
     const { email, password } = req.body
 
     if (!email || !password) {
@@ -179,7 +198,8 @@ app.post('/api/auth/login', async (req, res) => {
         email: user.email,
       },
     })
-  } catch {
+  } catch (err) {
+    console.error('Login error:', err)
     res.status(500).json({ success: false, message: 'Server error' })
   }
 })
@@ -187,12 +207,20 @@ app.post('/api/auth/login', async (req, res) => {
 // Get current user (protected)
 app.get('/api/auth/me', authenticate, async (req, res) => {
   try {
+    if (!dbConnected) {
+      return res.status(503).json({
+        success: false,
+        message: 'Database not available. Please contact support.',
+      })
+    }
+
     const user = await User.findById(req.user.id).select('-password')
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' })
     }
     res.status(200).json({ success: true, user })
-  } catch {
+  } catch (err) {
+    console.error('Me error:', err)
     res.status(500).json({ success: false, message: 'Server error' })
   }
 })
@@ -204,7 +232,7 @@ app.use((req, res) => {
 
 // Error Handler
 app.use((err, req, res, next) => {
-  console.error(err.stack)
+  console.error('Unhandled error:', err.stack)
   res.status(500).json({ success: false, message: 'Internal Server Error' })
 })
 
