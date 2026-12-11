@@ -13,22 +13,39 @@ const missing = requiredEnv.filter((key) => !process.env[key])
 if (missing.length > 0) {
   throw new Error(
     `Missing required environment variables: ${missing.join(', ')}. ` +
-      'Check your .env file (local) or hosting provider env vars (production).'
+      'Set them in your .env file (local) or hosting provider dashboard (production).'
   )
 }
 
 const app = express()
 const PORT = process.env.PORT || 3000
+const FRONTEND_URL = process.env.FRONTEND_URL || '*'
 
-// Middleware
-app.use(cors())
-app.use(express.json())
+// CORS - allow frontend domain in production, all in dev
+app.use(
+  cors({
+    origin: FRONTEND_URL === '*' ? '*' : [FRONTEND_URL],
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+)
+app.use(express.json({ limit: '10mb' }))
+
+// Request logger
+app.use((req, res, next) => {
+  console.log(`${new Date().toISOString()} ${req.method} ${req.path}`)
+  next()
+})
 
 // MongoDB connection
 mongoose
   .connect(process.env.MONGO_URI)
   .then(() => console.log('MongoDB connected'))
-  .catch((err) => console.error('MongoDB connection error:', err.message))
+  .catch((err) => {
+    console.error('MongoDB connection error:', err.message)
+    process.exit(1)
+  })
 
 // User schema & model
 const userSchema = new mongoose.Schema(
@@ -58,24 +75,14 @@ const authenticate = (req, res, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET)
     req.user = decoded
     next()
-  } catch (err) {
+  } catch {
     return res.status(401).json({ success: false, message: 'Invalid or expired token' })
   }
 }
 
-// Routes
-app.get('/', (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: 'Welcome to KERA SMS API!',
-  })
-})
-
+// Health
 app.get('/health', (req, res) => {
-  res.status(200).json({
-    success: true,
-    status: 'Server is running',
-  })
+  res.status(200).json({ success: true, status: 'Server is running' })
 })
 
 // Register
@@ -123,8 +130,7 @@ app.post('/api/auth/register', async (req, res) => {
         email: user.email,
       },
     })
-  } catch (err) {
-    console.error(err)
+  } catch {
     res.status(500).json({ success: false, message: 'Server error' })
   }
 })
@@ -173,8 +179,7 @@ app.post('/api/auth/login', async (req, res) => {
         email: user.email,
       },
     })
-  } catch (err) {
-    console.error(err)
+  } catch {
     res.status(500).json({ success: false, message: 'Server error' })
   }
 })
@@ -187,31 +192,22 @@ app.get('/api/auth/me', authenticate, async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' })
     }
     res.status(200).json({ success: true, user })
-  } catch (err) {
-    console.error(err)
+  } catch {
     res.status(500).json({ success: false, message: 'Server error' })
   }
 })
 
 // 404 Handler
 app.use((req, res) => {
-  res.status(404).json({
-    success: false,
-    message: 'API route not found',
-  })
+  res.status(404).json({ success: false, message: 'API route not found' })
 })
 
 // Error Handler
 app.use((err, req, res, next) => {
   console.error(err.stack)
-
-  res.status(500).json({
-    success: false,
-    message: 'Internal Server Error',
-  })
+  res.status(500).json({ success: false, message: 'Internal Server Error' })
 })
 
-// Start Server
 app.listen(PORT, () => {
   console.log(`KERA SMS API running on port ${PORT}`)
 })
